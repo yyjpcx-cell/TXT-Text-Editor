@@ -17,6 +17,11 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -26,6 +31,7 @@ import java.nio.charset.StandardCharsets;
 public class MainActivity extends Activity {
     private static final int OPEN_FILE = 1;
     private static final int SAVE_FILE = 2;
+    private static final int MAX_HISTORY = 100;
     private EditText editor;
     private TextView title, status;
     private Uri currentUri;
@@ -73,6 +79,7 @@ public class MainActivity extends Activity {
         addButton(second, "查找", v -> findText());
         addButton(second, "全选", v -> editor.selectAll());
         addButton(second, "清空", v -> confirmClear());
+        addButton(second, "历史记录", v -> showHistory());
         root.addView(second);
 
         ScrollView scroll = new ScrollView(this);
@@ -160,6 +167,7 @@ public class MainActivity extends Activity {
             out.write(editor.getText().toString().getBytes(StandardCharsets.UTF_8));
             out.flush();
             currentUri = uri;
+            addHistory(uri, currentName);
             dirty = false;
             prefs.edit().putString("text", editor.getText().toString()).putBoolean("dirty", false).apply();
             updateStatus();
@@ -175,6 +183,7 @@ public class MainActivity extends Activity {
             try (InputStream in = getContentResolver().openInputStream(uri);
                  ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                 if (in == null) throw new Exception("无法读取文件");
+                try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) {}
                 byte[] buf = new byte[8192]; int n;
                 while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                 loading = true;
@@ -194,6 +203,114 @@ public class MainActivity extends Activity {
             currentName = uri.getLastPathSegment() == null ? "文本文件.txt" : uri.getLastPathSegment();
             writeTo(uri);
         }
+    }
+
+
+    // 最近打开/保存的文件历史，保存在应用私有 SharedPreferences 中。
+    private JSONArray readHistory() {
+        try { return new JSONArray(prefs.getString("history", "[]")); }
+        catch (Exception e) { return new JSONArray(); }
+    }
+
+    private void saveHistory(JSONArray items) {
+        prefs.edit().putString("history", items.toString()).apply();
+    }
+
+    private void addHistory(Uri uri, String name) {
+        if (uri == null) return;
+        JSONArray oldItems = readHistory();
+        JSONArray updated = new JSONArray();
+        JSONObject item = new JSONObject();
+        try {
+            item.put("uri", uri.toString());
+            item.put("name", name == null ? "文本文件.txt" : name);
+            item.put("time", System.currentTimeMillis());
+            updated.put(item);
+            for (int i = 0; i < oldItems.length() && updated.length() < MAX_HISTORY; i++) {
+                JSONObject old = oldItems.optJSONObject(i);
+                if (old == null || uri.toString().equals(old.optString("uri"))) continue;
+                updated.put(old);
+            }
+            saveHistory(updated);
+        } catch (Exception ignored) {}
+    }
+
+    private void showHistory() {
+        JSONArray items = readHistory();
+        if (items.length() == 0) {
+            new AlertDialog.Builder(this).setTitle("历史记录")
+                .setMessage("还没有打开或保存过文件。")
+                .setPositiveButton("知道了", null).show();
+            return;
+        }
+        String[] labels = new String[items.length()];
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null) { labels[i] = "未知文件"; continue; }
+            long time = item.optLong("time", 0);
+            String date = time > 0 ? new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(new Date(time)) : "";
+            labels[i] = item.optString("name", "文本文件.txt") + "\\n" + date;
+        }
+        new AlertDialog.Builder(this).setTitle("历史记录（最近 " + items.length() + " 条）")
+            .setItems(labels, (dialog, which) -> openHistoryItem(which))
+            .setNeutralButton("清空历史", (dialog, which) -> new AlertDialog.Builder(this)
+                .setMessage("确定清空全部历史记录？")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("清空", (d, w) -> { saveHistory(new JSONArray()); toast("历史记录已清空"); })
+                .show())
+            .setNegativeButton("关闭", null)
+            .setPositiveButton("管理/删除", (dialog, which) -> manageHistory())
+            .show();
+    }
+
+    private void openHistoryItem(int index) {
+        JSONObject item = readHistory().optJSONObject(index);
+        if (item == null) return;
+        try {
+            Uri uri = Uri.parse(item.getString("uri"));
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setData(uri);
+            // 直接通过内容解析器读取，避免依赖外部应用。
+            try (InputStream in = getContentResolver().openInputStream(uri);
+                 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                if (in == null) throw new Exception("文件无法访问，可能已被移动或删除");
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                loading = true;
+                editor.setText(new String(out.toByteArray(), StandardCharsets.UTF_8));
+                loading = false;
+                currentUri = uri;
+                currentName = item.optString("name", "文本文件.txt");
+                dirty = false;
+                prefs.edit().putString("text", editor.getText().toString()).putBoolean("dirty", false).apply();
+                addHistory(uri, currentName);
+                updateStatus();
+                toast("已从历史记录打开");
+            }
+        } catch (Exception e) {
+            loading = false;
+            toast("打开失败：" + e.getMessage());
+        }
+    }
+
+    private void manageHistory() {
+        JSONArray items = readHistory();
+        if (items.length() == 0) { toast("历史记录为空"); return; }
+        String[] labels = new String[items.length()];
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            labels[i] = item == null ? "未知文件" : item.optString("name", "文本文件.txt");
+        }
+        new AlertDialog.Builder(this).setTitle("选择要删除的记录")
+            .setItems(labels, (dialog, which) -> {
+                JSONArray current = readHistory();
+                JSONArray remaining = new JSONArray();
+                for (int i = 0; i < current.length(); i++) {
+                    if (i != which) remaining.put(current.opt(i));
+                }
+                saveHistory(remaining);
+                toast("已删除历史记录");
+            }).setNegativeButton("关闭", null).show();
     }
 
     private void newDocument() {
