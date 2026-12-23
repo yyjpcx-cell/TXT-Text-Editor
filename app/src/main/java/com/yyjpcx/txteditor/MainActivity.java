@@ -58,6 +58,21 @@ public class MainActivity extends Activity {
         root.setPadding(dp(14), dp(10), dp(14), dp(8));
         root.setBackgroundColor(0xFFFAFAFA);
 
+        // Respect Android status/navigation bar insets so the title never
+        // overlaps notification icons and the bottom status stays above navigation.
+        getWindow().setStatusBarColor(0xFFFAFAFA);
+        getWindow().setNavigationBarColor(0xFFFAFAFA);
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            view.setPadding(
+                    dp(14),
+                    dp(10) + insets.getSystemWindowInsetTop(),
+                    dp(14),
+                    dp(8) + insets.getSystemWindowInsetBottom());
+            return insets;
+        });
+
         title = new TextView(this);
         title.setText("TXT 文本编辑器");
         title.setTextColor(0xFF202124);
