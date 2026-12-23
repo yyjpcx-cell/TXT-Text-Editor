@@ -19,6 +19,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import org.json.JSONArray;
@@ -105,11 +106,12 @@ public class MainActivity extends Activity {
         third.setOrientation(LinearLayout.HORIZONTAL);
         addButton(third, "智能排版", v -> smartFormat());
         addButton(third, "语法检查", v -> checkText());
+        addButton(third, "字号", v -> chooseFontSize());
         root.addView(third);
 
         ScrollView scroll = new ScrollView(this);
         editor = new EditText(this);
-        editor.setTextSize(17);
+        editor.setTextSize(prefs.getInt("font_size", 17));
         editor.setTextColor(0xFF202124);
         editor.setHint("在这里输入文本…");
         editor.setGravity(Gravity.TOP | Gravity.START);
@@ -159,6 +161,56 @@ public class MainActivity extends Activity {
             editable.setSpan(new ForegroundColorSpan(0xFF168BD2),
                     matcher.start(1), matcher.end(1), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
+    }
+
+
+    private void chooseFontSize() {
+        int savedSize = prefs.getInt("font_size", 17);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(24), dp(12), dp(24), dp(8));
+
+        TextView preview = new TextView(this);
+        preview.setText("TXT 文本预览  140.235.96.176:443#IPv6|HK");
+        preview.setTextColor(0xFF202124);
+        preview.setTextSize(savedSize);
+        preview.setPadding(0, dp(8), 0, dp(12));
+        panel.addView(preview);
+
+        TextView value = new TextView(this);
+        value.setText("当前字号：" + savedSize + " sp");
+        value.setTextColor(0xFF555555);
+        panel.addView(value);
+
+        SeekBar slider = new SeekBar(this);
+        slider.setMax(38); // 10sp - 48sp
+        slider.setProgress(savedSize - 10);
+        panel.addView(slider);
+
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                int size = progress + 10;
+                value.setText("当前字号：" + size + " sp");
+                preview.setTextSize(size);
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+
+        new AlertDialog.Builder(this)
+            .setTitle("自定义文字大小")
+            .setView(panel)
+            .setNegativeButton("取消", null)
+            .setNeutralButton("恢复默认", (dialog, which) -> applyFontSize(17))
+            .setPositiveButton("应用", (dialog, which) -> applyFontSize(slider.getProgress() + 10))
+            .show();
+    }
+
+    private void applyFontSize(int size) {
+        int safeSize = Math.max(10, Math.min(48, size));
+        editor.setTextSize(safeSize);
+        prefs.edit().putInt("font_size", safeSize).apply();
+        toast("文字大小已设置为 " + safeSize + " sp");
     }
 
     private void addButton(LinearLayout row, String text, View.OnClickListener click) {
