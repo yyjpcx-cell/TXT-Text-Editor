@@ -7,6 +7,10 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.text.Spannable;
+import android.text.style.ForegroundColorSpan;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
@@ -136,9 +140,25 @@ public class MainActivity extends Activity {
                     prefs.edit().putString("text", s.toString()).putBoolean("dirty", true).apply();
                 }
             }
-            @Override public void afterTextChanged(Editable e) {}
+            @Override public void afterTextChanged(Editable e) { highlightNumericPrefix(e); }
         });
         updateStatus();
+    }
+
+
+    // Highlight the numeric/IP token immediately before # on each line.
+    // Foreground spans affect display only; the saved text remains unchanged.
+    private void highlightNumericPrefix(Editable editable) {
+        ForegroundColorSpan[] oldSpans = editable.getSpans(0, editable.length(), ForegroundColorSpan.class);
+        for (ForegroundColorSpan span : oldSpans) {
+            editable.removeSpan(span);
+        }
+        Pattern pattern = Pattern.compile("([0-9][0-9.:]*)(?=#)");
+        Matcher matcher = pattern.matcher(editable);
+        while (matcher.find()) {
+            editable.setSpan(new ForegroundColorSpan(0xFF168BD2),
+                    matcher.start(1), matcher.end(1), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
     }
 
     private void addButton(LinearLayout row, String text, View.OnClickListener click) {
