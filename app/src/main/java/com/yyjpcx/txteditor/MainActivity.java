@@ -82,6 +82,12 @@ public class MainActivity extends Activity {
         addButton(second, "历史记录", v -> showHistory());
         root.addView(second);
 
+        LinearLayout third = new LinearLayout(this);
+        third.setOrientation(LinearLayout.HORIZONTAL);
+        addButton(third, "智能排版", v -> smartFormat());
+        addButton(third, "语法检查", v -> checkText());
+        root.addView(third);
+
         ScrollView scroll = new ScrollView(this);
         editor = new EditText(this);
         editor.setTextSize(17);
@@ -311,6 +317,96 @@ public class MainActivity extends Activity {
                 saveHistory(remaining);
                 toast("已删除历史记录");
             }).setNegativeButton("关闭", null).show();
+    }
+
+
+    // 轻量离线排版：统一换行、清理行尾空格、压缩多余空行。
+    private void smartFormat() {
+        String source = editor.getText().toString();
+        if (source.trim().isEmpty()) { toast("没有可排版的内容"); return; }
+        String normalized = source.replace("\\r\\n", "\\n").replace("\\r", "\\n");
+        String[] lines = normalized.split("\\n", -1);
+        StringBuilder result = new StringBuilder();
+        int blankCount = 0;
+        for (String line : lines) {
+            String clean = line.replaceAll("[\\\\t ]+$", "");
+            if (clean.trim().isEmpty()) {
+                blankCount++;
+                if (blankCount <= 2) result.append('\\n');
+            } else {
+                blankCount = 0;
+                result.append(clean).append('\\n');
+            }
+        }
+        String formatted = result.toString().replaceAll("^\\n+", "").replaceAll("\\n+$", "");
+        if (!formatted.equals(source)) {
+            int cursor = Math.min(editor.getSelectionStart(), formatted.length());
+            editor.setText(formatted);
+            editor.setSelection(Math.max(0, cursor));
+            toast("智能排版完成");
+        } else toast("文本格式已经整齐");
+    }
+
+    // 本地启发式检查，不上传文本；适用于普通中英文段落。
+    private void checkText() {
+        String source = editor.getText().toString();
+        if (source.trim().isEmpty()) { toast("没有可检查的内容"); return; }
+        java.util.ArrayList<String> issues = new java.util.ArrayList<>();
+        java.util.ArrayDeque<Character> brackets = new java.util.ArrayDeque<>();
+        java.util.ArrayDeque<Integer> bracketLines = new java.util.ArrayDeque<>();
+        int line = 1;
+        boolean inDouble = false, inSingle = false, inChineseQuote = false;
+        int trailingSpaces = 0, repeatedPunctuation = 0, spacesBeforePunctuation = 0;
+        for (int i = 0; i < source.length(); i++) {
+            char c = source.charAt(i);
+            if (c == '\\n') { line++; continue; }
+            if (c == ' ' || c == '\\t') {
+                int j = i;
+                while (j < source.length() && (source.charAt(j) == ' ' || source.charAt(j) == '\\t')) j++;
+                if (j < source.length() && "，。！？；：,.!?;:".indexOf(source.charAt(j)) >= 0) spacesBeforePunctuation++;
+            }
+            if ("，。！？；：,.!?;:".indexOf(c) >= 0 && i + 1 < source.length()
+                    && source.charAt(i + 1) == c) repeatedPunctuation++;
+            if (c == '"' && !inSingle && !inChineseQuote) inDouble = !inDouble;
+            else if (c == '\'' && !inDouble && !inChineseQuote) inSingle = !inSingle;
+            else if (c == '“' && !inDouble && !inSingle) inChineseQuote = true;
+            else if (c == '”' && inChineseQuote) inChineseQuote = false;
+
+            if (c == '(' || c == '（' || c == '[' || c == '【' || c == '{') {
+                brackets.push(c); bracketLines.push(line);
+            } else if (c == ')' || c == '）' || c == ']' || c == '】' || c == '}') {
+                char expected = c == ')' ? '(' : c == '）' ? '（' : c == ']' ? '[' : c == '】' ? '【' : '{';
+                if (brackets.isEmpty() || brackets.peek() != expected) {
+                    if (issues.size() < 20) issues.add("第 " + line + " 行：右括号 " + c + " 缺少匹配的左括号");
+                } else { brackets.pop(); bracketLines.pop(); }
+            }
+        }
+        String[] rows = source.split("\\n", -1);
+        for (int i = 0; i < rows.length; i++) {
+            if (!rows[i].isEmpty() && (rows[i].endsWith(" ") || rows[i].endsWith("\\t"))) trailingSpaces++;
+        }
+        while (!brackets.isEmpty() && issues.size() < 20) {
+            char open = brackets.removeLast();
+            int openLine = bracketLines.removeLast();
+            issues.add("第 " + openLine + " 行：左括号 " + open + " 未闭合");
+        }
+        if (inDouble) issues.add("双引号 \" 未闭合");
+        if (inSingle) issues.add("单引号 ' 未闭合");
+        if (inChineseQuote) issues.add("中文引号“”未成对");
+        if (trailingSpaces > 0) issues.add(trailingSpaces + " 行存在行尾空格");
+        if (spacesBeforePunctuation > 0) issues.add(spacesBeforePunctuation + " 处标点前存在多余空格");
+        if (repeatedPunctuation > 0) issues.add(repeatedPunctuation + " 处连续重复标点，请检查是否多打");
+        if (issues.isEmpty()) {
+            new AlertDialog.Builder(this).setTitle("语法检查")
+                .setMessage("未发现明显的格式或标点问题。\\n\\n提示：这是离线基础检查，不能替代专业语法校对。")
+                .setPositiveButton("完成", null).show();
+        } else {
+            StringBuilder report = new StringBuilder("发现 " + issues.size() + " 项可能的问题：\\n\\n");
+            for (String issue : issues) report.append("• ").append(issue).append('\\n');
+            report.append("\\n这是规则检查结果，请结合语境判断。");
+            new AlertDialog.Builder(this).setTitle("语法检查结果")
+                .setMessage(report.toString()).setPositiveButton("知道了", null).show();
+        }
     }
 
     private void newDocument() {
