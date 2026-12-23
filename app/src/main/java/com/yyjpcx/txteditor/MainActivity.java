@@ -332,10 +332,10 @@ public class MainActivity extends Activity {
             String clean = line.replaceAll("[\\\\t ]+$", "");
             if (clean.trim().isEmpty()) {
                 blankCount++;
-                if (blankCount <= 2) result.append('\\n');
+                if (blankCount <= 2) result.append('\n');
             } else {
                 blankCount = 0;
-                result.append(clean).append('\\n');
+                result.append(clean).append('\n');
             }
         }
         String formatted = result.toString().replaceAll("^\\n+", "").replaceAll("\\n+$", "");
@@ -359,10 +359,10 @@ public class MainActivity extends Activity {
         int trailingSpaces = 0, repeatedPunctuation = 0, spacesBeforePunctuation = 0;
         for (int i = 0; i < source.length(); i++) {
             char c = source.charAt(i);
-            if (c == '\\n') { line++; continue; }
-            if (c == ' ' || c == '\\t') {
+            if (c == '\n') { line++; continue; }
+            if (c == ' ' || c == '\t') {
                 int j = i;
-                while (j < source.length() && (source.charAt(j) == ' ' || source.charAt(j) == '\\t')) j++;
+                while (j < source.length() && (source.charAt(j) == ' ' || source.charAt(j) == '\t')) j++;
                 if (j < source.length() && "，。！？；：,.!?;:".indexOf(source.charAt(j)) >= 0) spacesBeforePunctuation++;
             }
             if ("，。！？；：,.!?;:".indexOf(c) >= 0 && i + 1 < source.length()
@@ -402,7 +402,7 @@ public class MainActivity extends Activity {
                 .setPositiveButton("完成", null).show();
         } else {
             StringBuilder report = new StringBuilder("发现 " + issues.size() + " 项可能的问题：\\n\\n");
-            for (String issue : issues) report.append("• ").append(issue).append('\\n');
+            for (String issue : issues) report.append("• ").append(issue).append('\n');
             report.append("\\n这是规则检查结果，请结合语境判断。");
             new AlertDialog.Builder(this).setTitle("语法检查结果")
                 .setMessage(report.toString()).setPositiveButton("知道了", null).show();
